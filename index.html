@@ -11,6 +11,13 @@
   .card{background:#fff;border-radius:12px;padding:14px;margin-bottom:10px;box-shadow:0 1px 3px #0002}
   .card.listo{background:#e8e8e8;color:#666}
   .card p{margin:6px 0}
+  .fila{display:flex;align-items:center;justify-content:space-between;gap:8px 12px;flex-wrap:wrap}
+  .fila strong{flex:1 1 180px}
+  .precio{font-weight:600;color:#1f5c3f;white-space:nowrap}
+  .desc{color:#555;margin:6px 0 0}
+  .acciones{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin-top:10px}
+  .fila .acciones{margin-top:0}
+  .acciones button,.fila button{margin:0}
   .aviso{background:#fff3cd;border-radius:8px;padding:10px;margin:8px 0}
   .error{background:#f8d7da;border-radius:8px;padding:10px;margin:8px 0}
   button,input{font:inherit;padding:10px 14px;border-radius:8px;border:1px solid #1f5c3f}
@@ -111,22 +118,28 @@ function pintar(filas, aviso) {
 
 function tarjeta(r) {
   const c = el('div', '', 'card' + (r.comprado_por ? ' listo' : ''));
-  c.append(el('strong', r.titulo));
-  if (r.descripcion) c.append(el('p', r.descripcion));
-  if (r.precio !== null && r.precio !== undefined) c.append(el('p', '$' + Number(r.precio).toLocaleString('es-CL')));
-  if (r.link && /^https?:\/\//i.test(r.link)) {
+  const fila = el('div', '', 'fila');
+  fila.append(el('strong', r.titulo));
+  if (r.precio !== null && r.precio !== undefined) fila.append(el('span', '$' + Number(r.precio).toLocaleString('es-CL'), 'precio'));
+  c.append(fila);
+  if (r.descripcion) c.append(el('p', r.descripcion, 'desc'));
+  const acc = el('div', '', 'acciones');
+  const hayLink = r.link && /^https?:\/\//i.test(r.link);
+  if (hayLink) {
     const a = el('a', 'Ver dónde comprar');
     a.href = r.link;
     a.target = '_blank';
     a.rel = 'noopener noreferrer';
-    const p = el('p');
-    p.append(a);
-    c.append(p);
+    acc.append(a);
   }
-  if (r.comprado_por) c.append(el('p', '✅ Comprado por ' + r.comprado_por));
+  if (r.comprado_por) acc.append(el('span', '✅ Comprado por ' + r.comprado_por));
   if (!r.propio) {
-    if (!r.comprado_por) c.append(boton('Ya lo compré', function () { guardar(r.id, true); }));
-    else if (r.comprado_por === quien) c.append(boton('Desmarcar', function () { guardar(r.id, false); }, 'sec'));
+    if (!r.comprado_por) acc.append(boton('Ya lo compré', function () { guardar(r.id, true); }));
+    else if (r.comprado_por === quien) acc.append(boton('Desmarcar', function () { guardar(r.id, false); }, 'sec'));
+  }
+  if (acc.children.length) {
+    // sin descripción ni link: botón en la misma fila que el título, para que la tarjeta quede compacta
+    if (!r.descripcion && !hayLink) fila.append(acc); else c.append(acc);
   }
   return c;
 }

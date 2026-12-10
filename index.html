@@ -19,10 +19,14 @@
   .fila .acciones{margin-top:0}
   .acciones button,.fila button{margin:0}
   .aviso{background:#fff3cd;border-radius:8px;padding:10px;margin:8px 0}
+  .ok{background:#d9f0e3;border-radius:8px;padding:10px;margin:8px 0}
   .error{background:#f8d7da;border-radius:8px;padding:10px;margin:8px 0}
+  label{display:block;margin:10px 0 4px;font-size:.9rem;color:#444}
+  input{width:100%;box-sizing:border-box}
   button,input{font:inherit;padding:10px 14px;border-radius:8px;border:1px solid #1f5c3f}
   button{background:#1f5c3f;color:#fff;margin:4px 4px 4px 0;cursor:pointer}
   button.sec{background:#fff;color:#1f5c3f}
+  button.peligro{background:#fff;color:#b3261e;border-color:#b3261e}
   button:disabled{opacity:.5;cursor:wait}
   a{color:#1f5c3f}
 </style>
@@ -31,13 +35,14 @@
 <h1>🎄 Regalos de Navidad</h1>
 <div id="app">Cargando…</div>
 <script>
-// ===== Pega aquí los datos de tu proyecto de Supabase =====
-const SUPABASE_URL = 'https://dxkurqcsugfvyjqclluo.supabase.co';        // ej: https://abcdefgh.supabase.co
-const SUPABASE_KEY = 'sb_publishable_mEwxyJNGO_Dli1iXLeX_CA_tCgIwUhO'; // "Publishable key" (o "anon key")
-// ==========================================================
+// ===== Datos de tu proyecto de Supabase =====
+const SUPABASE_URL = 'https://dxkurqcsugfvyjqclluo.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_mEwxyJNGO_Dli1iXLeX_CA_tCgIwUhO';
+// ============================================
 
 const app = document.getElementById('app');
 let quien = '';
+let pin = ''; // solo en memoria: se pierde al cerrar la página
 try { quien = localStorage.getItem('quien') || ''; } catch (e) {}
 
 function el(tag, texto, clase) {
@@ -48,8 +53,17 @@ function el(tag, texto, clase) {
 }
 function boton(texto, accion, clase) {
   const b = el('button', texto, clase);
+  b.type = 'button';
   b.onclick = function () { b.disabled = true; accion(); };
   return b;
+}
+function campo(etiqueta, valor, tipo) {
+  const l = el('label', etiqueta);
+  const i = el('input');
+  i.type = tipo || 'text';
+  i.value = valor || '';
+  l.append(i);
+  return { caja: l, input: i };
 }
 
 async function rpc(nombre, args) {
@@ -77,6 +91,7 @@ function fallo(e, reintentar) {
 function elegir(nombre) {
   quien = nombre.trim().slice(0, 40);
   if (!quien) return;
+  pin = '';
   try { localStorage.setItem('quien', quien); } catch (e) {}
   cargar();
 }
@@ -89,8 +104,8 @@ async function inicio() {
     app.append(el('h2', '¿Quién eres?'));
     lista.forEach(function (p) { app.append(boton(p, function () { elegir(p); })); });
     app.append(el('p', 'No tengo lista, mi nombre es:'));
-    const campo = el('input');
-    app.append(campo, ' ', boton('Entrar', function () { elegir(campo.value); }, 'sec'));
+    const c = campo('', '');
+    app.append(c.caja, boton('Entrar', function () { elegir(c.input.value); }, 'sec'));
   } catch (e) { fallo(e, inicio); }
 }
 
@@ -105,13 +120,16 @@ function pintar(filas, aviso) {
   app.textContent = '';
   if (aviso) app.append(el('div', '⚠️ ' + aviso, 'aviso'));
   app.append(el('p', 'Entraste como ' + quien));
-  app.append(boton('Cambiar', inicio, 'sec'), boton('Actualizar', function () { cargar(); }, 'sec'));
+  app.append(boton('Cambiar', function () { pin = ''; inicio(); }, 'sec'), boton('Actualizar', function () { cargar(); }, 'sec'));
   const nombres = Array.from(new Set(filas.map(function (r) { return r.persona; })));
   nombres.forEach(function (nombre) {
     const items = filas.filter(function (r) { return r.persona === nombre; });
     const propia = items[0].propio;
     app.append(el('h2', propia ? 'Tu lista' : 'Lista de ' + nombre));
-    if (propia) app.append(el('p', '🤫 Lo que ya te compraron es sorpresa.'));
+    if (propia) {
+      app.append(el('p', '🤫 Lo que ya te compraron es sorpresa.'));
+      app.append(boton('✏️ Editar mi lista', function () { pin ? abrirEditor(pin) : pantallaClave(); }, 'sec'));
+    }
     items.forEach(function (r) { app.append(tarjeta(r)); });
   });
 }
@@ -123,6 +141,7 @@ function tarjeta(r) {
   if (r.precio !== null && r.precio !== undefined) fila.append(el('span', '$' + Number(r.precio).toLocaleString('es-CL'), 'precio'));
   c.append(fila);
   if (r.descripcion) c.append(el('p', r.descripcion, 'desc'));
+  if (r.quitado) c.append(el('p', 'Su dueño la quitó de la lista, pero alguien ya la había comprado.', 'desc'));
   const acc = el('div', '', 'acciones');
   const hayLink = r.link && /^https?:\/\//i.test(r.link);
   if (hayLink) {
@@ -139,7 +158,7 @@ function tarjeta(r) {
   }
   if (acc.children.length) {
     // sin descripción ni link: botón en la misma fila que el título, para que la tarjeta quede compacta
-    if (!r.descripcion && !hayLink) fila.append(acc); else c.append(acc);
+    if (!r.descripcion && !r.quitado && !hayLink) fila.append(acc); else c.append(acc);
   }
   return c;
 }
@@ -151,10 +170,117 @@ async function guardar(id, comprado) {
   } catch (e) { fallo(e, function () { cargar(); }); }
 }
 
-if (/^PEGA_AQUI/.test(SUPABASE_URL)) {
+// ===== Editar mi lista (con clave) =====
+
+function pantallaClave(error) {
   app.textContent = '';
-  app.append(el('div', 'Falta configurar SUPABASE_URL y SUPABASE_KEY en el archivo.', 'error'));
-} else if (quien) cargar(); else inicio();
+  app.append(el('h2', 'Editar mi lista'));
+  if (error) app.append(el('div', error, 'error'));
+  app.append(el('p', 'Escribe tu clave. Si no la tienes, pídesela a Joaquín.'));
+  const c = campo('Clave', '', 'password');
+  c.input.autocomplete = 'current-password';
+  app.append(c.caja);
+  app.append(boton('Entrar', function () {
+    if (!c.input.value) { pantallaClave('Escribe tu clave.'); return; }
+    abrirEditor(c.input.value);
+  }), boton('Volver', function () { cargar(); }, 'sec'));
+}
+
+async function abrirEditor(clave) {
+  app.textContent = 'Cargando…';
+  try {
+    const r = await rpc('mi_lista', { quien: quien, pin: clave });
+    if (r.error) { pin = ''; pantallaClave(r.error); return; }
+    pin = clave;
+    editor(r.regalos);
+  } catch (e) { fallo(e, function () { pantallaClave(); }); }
+}
+
+async function recargarEditor(mensaje) {
+  try {
+    const r = await rpc('mi_lista', { quien: quien, pin: pin });
+    if (r.error) { pin = ''; pantallaClave(r.error); return; }
+    editor(r.regalos, mensaje);
+  } catch (e) { fallo(e, function () { recargarEditor(); }); }
+}
+
+function leerPrecio(texto) {
+  const t = texto.replace(/[\s$.]/g, '');
+  if (t === '') return { valor: null };
+  if (!/^\d+$/.test(t)) return { error: 'El precio solo puede llevar números (ejemplo: 39990).' };
+  return { valor: Number(t) };
+}
+
+function editor(regalos, mensaje, editando) {
+  app.textContent = '';
+  app.append(el('h2', 'Editar mi lista'));
+  if (mensaje) app.append(el('div', mensaje, mensaje.charAt(0) === '✅' ? 'ok' : 'error'));
+  app.append(boton('← Volver a las listas', function () { cargar(); }, 'sec'));
+
+  const actual = editando ? regalos.find(function (g) { return g.id === editando; }) : null;
+  const form = el('div', '', 'card');
+  form.append(el('strong', actual ? 'Editando: ' + actual.titulo : 'Agregar un regalo'));
+  const fTitulo = campo('Título (obligatorio)', actual ? actual.titulo : '');
+  const fDesc = campo('Descripción (opcional)', actual && actual.descripcion ? actual.descripcion : '');
+  const fPrecio = campo('Precio (opcional)', actual && actual.precio !== null && actual.precio !== undefined ? String(actual.precio) : '');
+  fPrecio.input.inputMode = 'numeric';
+  const fLink = campo('Link de compra (opcional)', actual && actual.link ? actual.link : '', 'url');
+  form.append(fTitulo.caja, fDesc.caja, fPrecio.caja, fLink.caja);
+  const errorForm = el('div', '', 'error');
+  errorForm.style.display = 'none';
+  const mostrar = function (t) { errorForm.textContent = t; errorForm.style.display = t ? 'block' : 'none'; };
+  form.append(errorForm);
+  const acciones = el('div', '', 'acciones');
+  const guardarBtn = el('button', actual ? 'Guardar cambios' : 'Agregar');
+  guardarBtn.type = 'button';
+  guardarBtn.onclick = async function () {
+    mostrar('');
+    const p = leerPrecio(fPrecio.input.value);
+    if (p.error) { mostrar(p.error); return; }
+    if (!fTitulo.input.value.trim()) { mostrar('Falta el título.'); return; }
+    const datos = { quien: quien, pin: pin, p_titulo: fTitulo.input.value, p_descripcion: fDesc.input.value, p_precio: p.valor, p_link: fLink.input.value };
+    guardarBtn.disabled = true;
+    try {
+      let e;
+      if (actual) { datos.gift = actual.id; e = await rpc('editar_regalo', datos); }
+      else e = await rpc('agregar_regalo', datos);
+      if (e) { mostrar(e); guardarBtn.disabled = false; return; }
+      await recargarEditor('✅ ' + (actual ? 'Cambios guardados.' : 'Regalo agregado.'));
+    } catch (err) { fallo(err, function () { recargarEditor(); }); }
+  };
+  acciones.append(guardarBtn);
+  if (actual) acciones.append(boton('Cancelar', function () { editor(regalos); }, 'sec'));
+  form.append(acciones);
+  app.append(form);
+
+  app.append(el('h2', 'Mis regalos (' + regalos.length + ')'));
+  if (!regalos.length) app.append(el('p', 'Todavía no hay regalos en tu lista.'));
+  regalos.forEach(function (g) {
+    const c = el('div', '', 'card');
+    const fila = el('div', '', 'fila');
+    fila.append(el('strong', g.titulo));
+    if (g.precio !== null && g.precio !== undefined) fila.append(el('span', '$' + Number(g.precio).toLocaleString('es-CL'), 'precio'));
+    c.append(fila);
+    if (g.descripcion) c.append(el('p', g.descripcion, 'desc'));
+    const acc = el('div', '', 'acciones');
+    acc.append(boton('Editar', function () { editor(regalos, '', g.id); }, 'sec'));
+    acc.append(boton('Quitar', function () {
+      acc.textContent = '';
+      acc.append(el('span', '¿Quitar este regalo?'));
+      acc.append(boton('Sí, quitar', async function () {
+        try {
+          const e = await rpc('quitar_regalo', { quien: quien, pin: pin, gift: g.id });
+          await recargarEditor(e ? e : '✅ Regalo quitado.');
+        } catch (err) { fallo(err, function () { recargarEditor(); }); }
+      }, 'peligro'));
+      acc.append(boton('No', function () { editor(regalos); }, 'sec'));
+    }, 'peligro'));
+    c.append(acc);
+    app.append(c);
+  });
+}
+
+if (quien) cargar(); else inicio();
 </script>
 </body>
 </html>
